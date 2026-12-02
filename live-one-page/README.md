@@ -23,3 +23,14 @@ Next.js/CMS application at the repository root.
   and interaction parity in an isolated preview before any future deployment.
 
 `sha256sums.txt` records the recovered files, relative to this directory.
+
+## Original ZIP verified
+
+Alexander supplied the original static production ZIP after the recovery.
+All 34 files recovered from public responses match their archive counterparts
+byte for byte. The original ZIP also had `_headers` and three font license
+files. Their original bytes are now restored in `site/`, giving the baseline
+all 38 original files. The order-link change is not part of this baseline.
+
+Original ZIP SHA-256:
+`1ed643379bc2f91f71ff70c9da2be9eaf206685029b7df21e09153210b520408`
