@@ -303,21 +303,28 @@ async function saveItemMove(form: FormData): Promise<string> {
   return "/admin/menu?saved=published";
 }
 
-function eventTimes(form: FormData): { startsAt: string; endsAt: string } | null {
+type EventTimes =
+  | { startsAt: string; endsAt: string }
+  | { error: "event-date" | "event-start" | "event-end" | "event-end-order" };
+
+function eventTimes(form: FormData): EventTimes {
   const date = cleanText(form.get("event_date"), 20);
-  const start = normalizeTime(String(form.get("start_time") ?? ""));
+  const startRaw = String(form.get("start_time") ?? "").trim();
   const endRaw = String(form.get("end_time") ?? "").trim();
-  const end = endRaw ? normalizeTime(endRaw) : "";
-  if (date || start || endRaw) {
-    if (!isValidDate(date) || !start || (endRaw && !end)) return null;
-    const startsAt = `${date}T${start}`;
-    const endsAt = end ? `${date}T${end}` : "";
-    if (endsAt && endsAt <= startsAt) return null;
-    return { startsAt, endsAt };
+  if (!date && !startRaw && !endRaw && form.has("starts_at")) {
+    const legacy = String(form.get("starts_at")).trim();
+    const startsAt = normalizeDateTime(legacy);
+    if (startsAt) return { startsAt, endsAt: "" };
+    return { error: isValidDate(legacy.split("T")[0]) ? "event-start" : "event-date" };
   }
-  const legacy = normalizeDateTime(String(form.get("starts_at") ?? ""));
-  if (!legacy) return null;
-  return { startsAt: legacy, endsAt: "" };
+
+  if (!isValidDate(date)) return { error: "event-date" };
+  const start = normalizeTime(startRaw);
+  if (!start) return { error: "event-start" };
+  const end = endRaw ? normalizeTime(endRaw) : "";
+  if (end === null) return { error: "event-end" };
+  if (end && end <= start) return { error: "event-end-order" };
+  return { startsAt: `${date}T${start}`, endsAt: end ? `${date}T${end}` : "" };
 }
 
 async function saveEventAdd(form: FormData): Promise<string> {
@@ -328,7 +335,8 @@ async function saveEventAdd(form: FormData): Promise<string> {
   const photo = cleanEventPhoto(cleanText(form.get("photo"), 300));
   const nextStep = cleanEventNextStep(cleanText(form.get("next_step"), 300));
   const status = recordStatus(form);
-  if (!title || !blurb || !times) return "/admin/events?error=required";
+  if (!title || !blurb) return "/admin/events?error=required";
+  if ("error" in times) return `/admin/events?error=${times.error}`;
   if (price === null) return "/admin/events?error=price";
   if (photo === null) return "/admin/events?error=photo";
   if (nextStep === null) return "/admin/events?error=nextstep";
@@ -355,7 +363,8 @@ async function saveEventUpdate(form: FormData): Promise<string> {
   const photo = cleanEventPhoto(cleanText(form.get("photo"), 300));
   const nextStep = cleanEventNextStep(cleanText(form.get("next_step"), 300));
   const status = recordStatus(form);
-  if (!id || !title || !blurb || !times) return "/admin/events?error=required";
+  if (!id || !title || !blurb) return "/admin/events?error=required";
+  if ("error" in times) return `/admin/events?error=${times.error}`;
   if (price === null) return "/admin/events?error=price";
   if (photo === null) return "/admin/events?error=photo";
   if (nextStep === null) return "/admin/events?error=nextstep";

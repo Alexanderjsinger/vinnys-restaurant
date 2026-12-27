@@ -45,6 +45,55 @@ npm run ci
 
 Homepage image-frame / CTA smoke coverage is in `tests/homepage-layout.test.mjs`. Manual visual checklist: [`docs/homepage-visual-qa.md`](docs/homepage-visual-qa.md).
 
+### Local CMS publishing check
+
+After `npm ci`, run the optional browser regression from the repository root.
+
+```bash
+npx playwright install chromium
+npm run test:cms
+```
+
+If Chromium is already installed, set `CHROMIUM_PATH` to its executable and skip the browser install.
+The check builds Vinext and runs the Worker on loopback with a fresh Miniflare D1 database
+and a generated admin password. It supplies its own bindings and blocks external requests.
+No Cloudflare account, existing database, or admin credentials are needed.
+
+The test publishes a price through the admin form, checks the lunch menu and homepage,
+and restores the original price. It then follows one disposable event through the admin
+forms and checks the same D1 row, admin preview and signed-out desktop and phone views.
+
+| Admin action | Expected result |
+| --- | --- |
+| Save a new draft with an end before its start | The alert asks for a later end time or a blank field. D1 stays empty. |
+| Save draft | Preview shows the event. Guests cannot see it. |
+| Save a draft with `/media/1` | The photo error appears and the entire draft stays unchanged. |
+| Publish with a direct HTTPS photo | The image loads in admin, preview, Upcoming and the homepage with the event title as alt text. |
+| Replace the photo with a share page | The photo error appears and the original image stays published. |
+| Edit and publish again | Upcoming and the homepage show the revised date, 7:15–8:45 p.m. ET and $12.50 once. D1 stores the price as `12.50`. |
+| Clear Date or Start and click Publish | Chromium blocks each submission. Reloading restores the published values. |
+| Submit an impossible date, invalid start or invalid end | The admin alert identifies the field to correct and explains that the event was not saved. An invalid end time can also be cleared. |
+| Set the end equal to or before the start | The alert asks for a later end time on the same day or a blank end time. |
+| Enter `free`, `-1` or `12.345` as the price | The price alert appears and the published $12.50 remains. |
+| Archive | The event remains in admin and disappears from preview and public pages. |
+| Restore draft | Preview shows the edits again. Guests still cannot see the event. |
+| Republish | Upcoming and the homepage show the edited event again. |
+| Set the next step to a URL, then a phone number | The event shows one link with the expected HTTPS or `tel:` destination. Only the phone link has phone-click tracking. |
+| Clear the next step | The previous link and its label disappear. |
+| Submit an invalid next step | The next-step error appears and the published record stays unchanged. |
+| Change the date to last week and publish | The event moves to Earlier on `/events` and leaves Upcoming, the homepage and preview. |
+| Delete | The event disappears from D1, admin, preview and both public pages. |
+
+For values the native controls cannot represent (`2099-02-29`, `25:00` and `20:60`),
+the test replaces one field during the Publish form's `formdata` event. Each
+rejection must preserve the entire D1 row, including timestamps. The test rechecks
+the admin form, preview, Events and homepage after each attempt.
+
+Playwright serves an existing local WebP at the test photo URL. It verifies image
+decoding and inspects link destinations without opening a website or dialing a number.
+Cleanup runs through the admin interface even if a visibility assertion fails.
+This local check leaves E6 owner acceptance open.
+
 Optional Vite local preview:
 
 ```bash

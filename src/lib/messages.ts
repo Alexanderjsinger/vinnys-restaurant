@@ -12,6 +12,14 @@ export function adminError(code: string | undefined): string | null {
       return "Each hours row needs a label, an opening time, and a closing time.";
     case "date":
       return "Opening date must be a real calendar date, or left blank.";
+    case "event-date":
+      return "Event not saved. Choose a valid calendar date.";
+    case "event-start":
+      return "Event not saved. Enter a valid start time.";
+    case "event-end":
+      return "Event not saved. Enter a valid end time or leave it blank.";
+    case "event-end-order":
+      return "Event not saved. Choose an end time later than the start time on the same day, or leave it blank.";
     case "url":
       return "Links must start with http:// or https://.";
     case "photo":
