@@ -56,13 +56,19 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   const db = await worker.getD1Database("DB");
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
+  const photoUrl = "https://images.example.test/event.webp";
+  const ticketUrl = "https://example.com/e6-tickets";
+  const phoneNumber = "(734) 905-7051";
 
   async function newPage() {
     const page = await browser.newPage({ baseURL: origin });
     page.setDefaultTimeout(10000);
-    await page.route("**/*", route =>
-      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
-    );
+    await page.route("**/*", route => {
+      const url = route.request().url();
+      // Exercise a direct HTTPS photo without making an external request.
+      if (url === photoUrl) return route.fulfill({ path: "public/events/demo-trivia.webp" });
+      return new URL(url).origin === origin ? route.continue() : route.abort();
+    });
     return page;
   }
 
@@ -135,8 +141,12 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     starts_at: `${dateIn(7)}T18:30`,
     ends_at: "",
     price: "",
+    photo: "",
+    next_step: "",
   };
+  const published = { ...initial, photo: photoUrl };
   const updated = {
+    ...published,
     title: `Updated CMS event ${tag}`,
     blurb: "Revised local event description",
     starts_at: `${dateIn(8)}T19:15`,
@@ -154,6 +164,33 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     await form.getByLabel("Price, optional").fill(event.price);
   }
 
+  async function checkPhoto(container, event) {
+    const image = container.locator("img");
+    if (!event.photo) {
+      assert.equal(await image.count(), 0);
+      return;
+    }
+    await image.waitFor();
+    assert.equal(await image.getAttribute("src"), event.photo);
+    assert.equal(await image.getAttribute("alt"), event.title);
+    await image.evaluate(img => img.decode());
+  }
+
+  async function checkNextStep(article, value) {
+    const link = article.locator("a");
+    assert.equal(await link.count(), value ? 1 : 0);
+    const text = await article.innerText();
+    for (const label of [ticketUrl, phoneNumber, "Call us"]) {
+      if (label !== value) assert.ok(!text.includes(label), `Unexpected event text: ${label}`);
+    }
+    if (!value) return;
+    await link.waitFor();
+    assert.equal(await link.innerText(), value);
+    const isPhone = value === phoneNumber;
+    assert.equal(await link.getAttribute("href"), isPhone ? "tel:+17349057051" : value);
+    assert.equal(await link.getAttribute("data-track"), isPhone ? "phone_click" : null);
+  }
+
   async function checkListing(section, event) {
     const article = section.locator("article.event");
     if (!event) {
@@ -169,6 +206,8 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
       await article.locator(`time[datetime="${timestamp.slice(11)}"]`).waitFor();
     }
     if (event.price) assert.equal(await article.locator(".price").innerText(), `$${event.price}`);
+    await checkPhoto(article, event);
+    await checkNextStep(article, event.next_step);
   }
 
   async function checkViews({ preview, upcoming, earlier }) {
@@ -197,7 +236,7 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   }
 
   // This database starts with no events. Follow the same row even when its title changes.
-  const rows = db.prepare("SELECT id, title, blurb, starts_at, ends_at, price, status FROM events");
+  const rows = db.prepare("SELECT id, title, blurb, starts_at, ends_at, price, photo, next_step, status FROM events");
   const eventCard = id => admin.locator(`article:has(#title-${id})`);
   await admin.goto("/admin/events");
   assert.deepEqual((await rows.all()).results, []);
@@ -209,26 +248,59 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     assert.ok(savedDraft, "Save draft should create an event in isolated D1");
     const { id } = savedDraft;
     const card = eventCard(id);
+    const photo = card.getByLabel("Photo URL, optional");
+    const nextStep = card.getByLabel("Next step, optional");
 
     async function checkSaved(event, status) {
       assert.deepEqual((await rows.all()).results, [{ id, ...event, status }]);
       assert.equal(await card.locator(".badge").textContent(), status);
       assert.equal(await card.getByLabel("Title").inputValue(), event.title);
+      assert.equal(await card.getByLabel("Description").inputValue(), event.blurb);
+      assert.equal(await photo.inputValue(), event.photo);
+      assert.equal(await nextStep.inputValue(), event.next_step);
+      await checkPhoto(card, event);
+    }
+
+    async function checkPublished(event) {
+      await checkSaved(event, "published");
+      await checkViews({ preview: event, upcoming: event });
+    }
+
+    async function rejectEdit(button, code, message) {
+      const records = db.prepare("SELECT * FROM events");
+      const before = await records.all();
+      // A rejected edit must also leave other submitted fields and timestamps untouched.
+      await card.getByLabel("Description").fill("This edit must not persist");
+      await card.getByRole("button", { name: button, exact: true }).click();
+      await admin.waitForURL(`/admin/events?error=${code}`);
+      assert.match(await admin.getByRole("alert").innerText(), message);
+      assert.equal(await admin.locator(".banner-good").count(), 0);
+      assert.deepEqual((await records.all()).results, before.results);
     }
 
     await checkSaved(initial, "draft");
     await checkViews({ preview: initial });
     t.diagnostic("Draft visible in preview and hidden from guests");
 
+    await photo.fill("/media/1");
+    await rejectEdit("Save draft", "photo", /That photo did not save/);
+    await checkSaved(initial, "draft");
+    await checkViews({ preview: initial });
+    t.diagnostic("Rejected /media/1 with the photo error and preserved the draft");
+
+    await photo.fill(photoUrl);
     await save(card, "Publish", "/admin/events?saved=published");
-    await checkSaved(initial, "published");
-    await checkViews({ preview: initial, upcoming: initial });
-    t.diagnostic("Published event appeared on Events and Home");
+    await checkPublished(published);
+    t.diagnostic("Direct HTTPS photo decoded in admin, preview, Events and Home");
+
+    await photo.fill("https://images.example.test/poster/view");
+    await rejectEdit("Publish", "photo", /That photo did not save/);
+    await checkPublished(published);
+    t.diagnostic("Rejected a viewer URL and retained the published photo");
 
     await fillEvent(card, updated);
     await save(card, "Publish", "/admin/events?saved=published");
-    await checkSaved(updated, "published");
-    await checkViews({ preview: updated, upcoming: updated });
+    await checkPublished(updated);
     t.diagnostic("Updated title, description, date, times and price replaced the original event");
 
     await save(card, "Archive", "/admin/events?saved=archived");
@@ -242,9 +314,31 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     t.diagnostic("Restored draft returned to preview and stayed off both guest pages");
 
     await save(card, "Publish", "/admin/events?saved=published");
-    await checkSaved(updated, "published");
-    await checkViews({ preview: updated, upcoming: updated });
+    await checkPublished(updated);
     t.diagnostic("Republished event returned to Upcoming and Home with edits intact");
+
+    async function publishNextStep(value) {
+      await nextStep.fill(value);
+      await save(card, "Publish", "/admin/events?saved=published");
+      await checkPublished({ ...updated, next_step: value });
+    }
+
+    await publishNextStep(ticketUrl);
+    await publishNextStep(phoneNumber);
+    t.diagnostic("Verified HTTPS and phone labels, destinations and phone-only tracking");
+
+    await nextStep.fill("ftp://example.com/tickets");
+    await rejectEdit("Publish", "nextstep", /That next step did not save/);
+    await checkPublished({ ...updated, next_step: phoneNumber });
+    t.diagnostic("Rejected an unsupported URL and retained the published phone link");
+
+    await publishNextStep("");
+    t.diagnostic("Clearing the next step removed its link and label");
+
+    await nextStep.fill("Call us");
+    await rejectEdit("Publish", "nextstep", /That next step did not save/);
+    await checkPublished(updated);
+    t.diagnostic("Rejected free text without changing the blank next step");
 
     await card.getByLabel("Date").fill(past.starts_at.slice(0, 10));
     await save(card, "Publish", "/admin/events?saved=published");

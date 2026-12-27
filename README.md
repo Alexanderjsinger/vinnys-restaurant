@@ -66,13 +66,21 @@ forms and checks the same D1 row, admin preview and signed-out desktop and phone
 | Admin action | Expected result |
 | --- | --- |
 | Save draft | Preview shows the event. Guests cannot see it. |
-| Publish, then edit and publish again | Upcoming and the homepage show the revised details once. |
+| Save a draft with `/media/1` | The photo error appears and the entire draft stays unchanged. |
+| Publish with a direct HTTPS photo | The image loads in admin, preview, Upcoming and the homepage with the event title as alt text. |
+| Replace the photo with a share page | The photo error appears and the original image stays published. |
+| Edit and publish again | Upcoming and the homepage show the revised details once. |
 | Archive | The event remains in admin and disappears from preview and public pages. |
 | Restore draft | Preview shows the edits again. Guests still cannot see the event. |
 | Republish | Upcoming and the homepage show the edited event again. |
+| Set the next step to a URL, then a phone number | The event shows one link with the expected HTTPS or `tel:` destination. Only the phone link has phone-click tracking. |
+| Clear the next step | The previous link and its label disappear. |
+| Submit an invalid next step | The next-step error appears and the published record stays unchanged. |
 | Change the date to last week and publish | The event moves to Earlier on `/events` and leaves Upcoming, the homepage and preview. |
 | Delete | The event disappears from D1, admin, preview and both public pages. |
 
+Playwright serves an existing local WebP at the test photo URL. It verifies image
+decoding and inspects link destinations without opening a website or dialing a number.
 Cleanup runs through the admin interface even if a visibility assertion fails.
 This local check leaves E6 owner acceptance open.
 
