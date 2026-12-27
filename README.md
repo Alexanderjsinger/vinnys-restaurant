@@ -69,7 +69,11 @@ forms and checks the same D1 row, admin preview and signed-out desktop and phone
 | Save a draft with `/media/1` | The photo error appears and the entire draft stays unchanged. |
 | Publish with a direct HTTPS photo | The image loads in admin, preview, Upcoming and the homepage with the event title as alt text. |
 | Replace the photo with a share page | The photo error appears and the original image stays published. |
-| Edit and publish again | Upcoming and the homepage show the revised details once. |
+| Edit and publish again | Upcoming and the homepage show the revised date, 7:15–8:45 p.m. ET and $12.50 once. D1 stores the price as `12.50`. |
+| Clear Date or Start and click Publish | Chromium blocks each submission. Reloading restores the published values. |
+| Submit an impossible date, invalid start or invalid end | The server returns the required-fields alert. |
+| Set the end equal to or before the start | Both attempts return the required-fields alert. |
+| Enter `free`, `-1` or `12.345` as the price | The price alert appears and the published $12.50 remains. |
 | Archive | The event remains in admin and disappears from preview and public pages. |
 | Restore draft | Preview shows the edits again. Guests still cannot see the event. |
 | Republish | Upcoming and the homepage show the edited event again. |
@@ -78,6 +82,11 @@ forms and checks the same D1 row, admin preview and signed-out desktop and phone
 | Submit an invalid next step | The next-step error appears and the published record stays unchanged. |
 | Change the date to last week and publish | The event moves to Earlier on `/events` and leaves Upcoming, the homepage and preview. |
 | Delete | The event disappears from D1, admin, preview and both public pages. |
+
+For values the native controls cannot represent (`2099-02-29`, `25:00` and `20:60`),
+the test replaces one field during the Publish form's `formdata` event. Each
+rejection must preserve the entire D1 row, including timestamps. The test rechecks
+the admin form, preview, Events and homepage after each attempt.
 
 Playwright serves an existing local WebP at the test photo URL. It verifies image
 decoding and inspects link destinations without opening a website or dialing a number.

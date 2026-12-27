@@ -201,11 +201,16 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     }
     await article.getByRole("heading", { name: event.title, exact: true }).waitFor();
     await article.getByText(event.blurb, { exact: true }).waitFor();
-    assert.equal(await article.locator(".event-date time").getAttribute("datetime"), event.starts_at);
-    for (const timestamp of [event.starts_at, event.ends_at].filter(Boolean)) {
-      await article.locator(`time[datetime="${timestamp.slice(11)}"]`).waitFor();
-    }
-    if (event.price) assert.equal(await article.locator(".price").innerText(), `$${event.price}`);
+    const date = article.locator(".event-date time");
+    assert.equal(await date.getAttribute("datetime"), event.starts_at);
+    const day = new Date(event.starts_at.slice(0, 10));
+    assert.equal(await date.innerText(), day.toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" }));
+    const times = [event.starts_at, event.ends_at].filter(Boolean).map(value => value.slice(11));
+    const clock = article.locator("p:not(.event-date):has(time)");
+    assert.deepEqual(await clock.locator("time").evaluateAll(nodes => nodes.map(node => node.dateTime)), times);
+    const labels = { "18:30": "6:30 p.m.", "19:15": "7:15 p.m.", "20:45": "8:45 p.m." };
+    assert.equal(await clock.innerText(), times.map(time => labels[time]).join(" – ") + " ET");
+    assert.deepEqual(await article.locator(".price").allInnerTexts(), event.price ? [`$${event.price}`] : []);
     await checkPhoto(article, event);
     await checkNextStep(article, event.next_step);
   }
@@ -256,6 +261,10 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
       assert.equal(await card.locator(".badge").textContent(), status);
       assert.equal(await card.getByLabel("Title").inputValue(), event.title);
       assert.equal(await card.getByLabel("Description").inputValue(), event.blurb);
+      assert.equal(await card.getByLabel("Date").inputValue(), event.starts_at.slice(0, 10));
+      assert.equal(await card.getByLabel("Start").inputValue(), event.starts_at.slice(11));
+      assert.equal(await card.getByLabel("End, optional").inputValue(), event.ends_at.slice(11));
+      assert.equal(await card.getByLabel("Price, optional").inputValue(), event.price);
       assert.equal(await photo.inputValue(), event.photo);
       assert.equal(await nextStep.inputValue(), event.next_step);
       await checkPhoto(card, event);
@@ -266,8 +275,8 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
       await checkViews({ preview: event, upcoming: event });
     }
 
+    const records = db.prepare("SELECT * FROM events");
     async function rejectEdit(button, code, message) {
-      const records = db.prepare("SELECT * FROM events");
       const before = await records.all();
       // A rejected edit must also leave other submitted fields and timestamps untouched.
       await card.getByLabel("Description").fill("This edit must not persist");
@@ -298,10 +307,53 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     await checkPublished(published);
     t.diagnostic("Rejected a viewer URL and retained the published photo");
 
-    await fillEvent(card, updated);
+    await fillEvent(card, { ...updated, price: "$12.50" });
     await save(card, "Publish", "/admin/events?saved=published");
     await checkPublished(updated);
     t.diagnostic("Updated title, description, date, times and price replaced the original event");
+
+    // Native required controls stop the submission and leave the unsaved form in place.
+    for (const label of ["Date", "Start"]) {
+      const before = await records.all();
+      const field = card.getByLabel(label);
+      await field.fill("");
+      await card.getByRole("button", { name: "Publish" }).click();
+      assert.ok(await field.evaluate(input => input.validity.valueMissing && input.matches(":focus")));
+      assert.deepEqual((await records.all()).results, before.results);
+      await admin.reload();
+      await checkPublished(updated);
+      t.diagnostic(`Chromium blocked a blank ${label} and the published event stayed unchanged`);
+    }
+
+    const required = /Add the required fields, then save again/;
+    // Native date/time inputs cannot hold these strings. Change one field as the
+    // browser serializes the real Publish form to exercise server validation too.
+    for (const [name, value] of [
+      ["event_date", "2099-02-29"],
+      ["start_time", "25:00"],
+      ["end_time", "20:60"],
+    ]) {
+      await card.locator(`input[name="${name}"]`).evaluate((input, value) => {
+        input.form.addEventListener("formdata", event => event.formData.set(input.name, value), { once: true });
+      }, value);
+      await rejectEdit("Publish", "required", required);
+      await checkPublished(updated);
+      t.diagnostic(`Rejected ${name}=${value} and preserved the published event`);
+    }
+
+    for (const end of ["19:15", "19:14"]) {
+      await card.getByLabel("End, optional").fill(end);
+      await rejectEdit("Publish", "required", required);
+      await checkPublished(updated);
+      t.diagnostic(`Rejected end ${end} for a 19:15 start and preserved the published event`);
+    }
+
+    for (const amount of ["free", "-1", "12.345"]) {
+      await card.getByLabel("Price, optional").fill(amount);
+      await rejectEdit("Publish", "price", /Price must be a number like 12 or 12\.50/);
+      await checkPublished(updated);
+      t.diagnostic(`Rejected price ${amount} and retained $12.50`);
+    }
 
     await save(card, "Archive", "/admin/events?saved=archived");
     await checkSaved(updated, "archived");
