@@ -231,6 +231,16 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   }
 
   async function checkViews({ preview, upcoming, earlier }) {
+    const home = await stagingHtml("/");
+    if (upcoming) {
+      assert.equal(home.split(`<h3>${upcoming.title}</h3>`).length - 1, 2, "both staging homepage layouts");
+      assert.ok(home.includes(`datetime="${upcoming.starts_at}"`));
+      if (upcoming.price) assert.ok(home.includes(`<strong>$${upcoming.price}</strong>`));
+      if (upcoming.photo) assert.ok(home.includes(`src="${upcoming.photo}"`));
+    } else {
+      assert.ok(!home.includes(tag), "draft, archived, deleted and past events are hidden on staging home");
+      assert.ok(!home.includes('class="staging-events"'), "no empty section");
+    }
     const stagingEvents = await stagingHtml("/events");
     assert.doesNotMatch(stagingEvents, /Concept preview/);
     const visible = upcoming ?? earlier;
@@ -440,4 +450,66 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
 
   await admin.getByRole("button", { name: "Log out" }).click();
   await admin.waitForURL("/admin/login");
+});
+
+test("staging home shows the first three public events once per layout", async t => {
+  const worker = localWorker(randomUUID());
+  t.after(() => worker.dispose());
+  const { origin } = await worker.ready;
+  const staging = (path) => worker.dispatchFetch("https://vinnys-bar-grill.toastisadog.workers.dev" + path);
+  const empty = await staging("/");
+  assert.equal(empty.status, 200);
+  assert.doesNotMatch(await empty.text(), /class="staging-events"/);
+
+  const db = await worker.getD1Database("DB");
+  const add = db.prepare(
+    "INSERT INTO events (title, starts_at, status, is_sample, blurb, next_step) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+  const first = 'A & B <test> "$&"';
+  const names = [first, "Second", "Third"];
+  for (const [title, start, status = "published", sample = 0] of [
+    ["Past", "2000-01-01T12:00"],
+    ["Unpublished", "2099-01-01T12:00", "draft"],
+    ["Archived", "2099-01-01T12:00", "archived"],
+    ["Sample", "2099-01-01T12:00", "published", 1],
+    ["Fourth", "2099-02-05T12:00"],
+    ["Third", "2099-02-04T12:00"],
+    ["Second", "2099-02-03T12:00"],
+    [first, "2099-02-02T12:00"],
+  ]) {
+    await add.bind(title, start, status, sample, "<em>Local only</em>", "javascript:alert(1)").run();
+  }
+
+  const response = await staging("/");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+  assert.equal(response.headers.get("etag"), null);
+  const html = await response.text();
+
+  // Replay the staging-host HTML with local assets only.
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || route.request().method() !== "GET") return route.abort();
+    if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+    const asset = await staging(url.pathname);
+    return route.fulfill({
+      status: asset.status,
+      contentType: asset.headers.get("content-type") ?? "application/octet-stream",
+      body: Buffer.from(await asset.arrayBuffer()),
+    });
+  });
+  await page.goto(origin);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const section = page.getByRole("region", { name: "Upcoming events" });
+    assert.equal(await section.count(), 1);
+    assert.deepEqual(await section.locator("h3").allTextContents(), names);
+    assert.equal(await section.locator("em, test").count(), 0);
+    assert.equal(await section.locator("a").count(), 1);
+    assert.equal(await section.getByRole("link", { name: "All events" }).getAttribute("href"), "/events");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
 });

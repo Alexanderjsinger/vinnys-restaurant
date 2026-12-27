@@ -14,7 +14,7 @@ type Assets = { fetch(request: Request): Promise<Response> };
 export async function serveStagingDesign(
   request: Request,
   getAssets: () => Promise<Assets | undefined>,
-  renderMenu?: () => Promise<string | undefined>,
+  render: Record<"menu" | "home", () => Promise<string | undefined>>,
 ): Promise<Response | undefined> {
   const url = new URL(request.url);
   const staging = url.hostname === DEMO_STAGING_HOST;
@@ -29,21 +29,28 @@ export async function serveStagingDesign(
   if (!assets) return;
 
   if (!assetPath) url.pathname = `/staging-design/${page}.html`;
-  const publishedMenu = page === "menu" && request.method === "GET" ? await renderMenu?.() : undefined;
+  const dynamic = page === "menu" || page === "home";
   const assetRequest = new Request(url, request);
-  if (publishedMenu) {
+  if (dynamic) {
     assetRequest.headers.delete("If-None-Match");
     assetRequest.headers.delete("If-Modified-Since");
+    assetRequest.headers.delete("Range");
   }
   const response = await assets.fetch(assetRequest);
   const headers = new Headers(response.headers);
   applySecurityHeaders(headers);
   headers.set("X-Robots-Tag", "noindex, nofollow");
   if (!assetPath) headers.set("Cache-Control", "no-store");
-  if (publishedMenu && response.ok) {
+  if (dynamic && response.ok) {
+    for (const name of ["Content-Length", "Content-Encoding", "ETag", "Last-Modified", "Accept-Ranges"]) {
+      headers.delete(name);
+    }
+    if (request.method === "HEAD") return new Response(null, { status: response.status, headers });
+    const content = await render[page]();
     const html = await response.text();
-    const body = html.replace(/<!-- cms-menu -->[\s\S]*?<!-- \/cms-menu -->/g, () => publishedMenu);
-    for (const name of ["Content-Length", "Content-Encoding", "ETag", "Last-Modified"]) headers.delete(name);
+    const body = page === "home"
+      ? html.replaceAll("<!-- cms-events -->", () => content ?? "")
+      : html.replace(/<!-- cms-menu -->[\s\S]*?<!-- \/cms-menu -->/g, (fallback) => content ?? fallback);
     return new Response(body, { status: response.status, headers });
   }
   return new Response(response.body, { status: response.status, headers });

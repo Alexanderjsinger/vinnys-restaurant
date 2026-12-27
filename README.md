@@ -61,8 +61,9 @@ No Cloudflare account, existing database, or admin credentials are needed.
 
 The browser visits the standard application on loopback. Additional requests within
 Miniflare use the staging hostname to check the recovered menu layouts and published
-events at `/events`. The [custom staging homepage](docs/demo-events-preview.md)
-remains unchanged. Homepage assertions below refer to the standard application.
+events at `/events` and on the [custom staging homepage](docs/demo-events-preview.md).
+The staging test checks the three-event limit in both layouts. The standard
+homepage remains covered by the loopback browser checks below.
 
 The test publishes a price through the admin form, checks the lunch menu and homepage,
 and restores the original price. It then follows one disposable event through the admin

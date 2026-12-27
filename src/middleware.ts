@@ -7,9 +7,15 @@ export async function middleware(request: NextRequest) {
   const design = await serveStagingDesign(request, async () => {
     const { env } = await import("cloudflare:workers");
     return (env as { ASSETS?: { fetch(request: Request): Promise<Response> } }).ASSETS;
-  }, async () => {
-    const { renderPublishedStagingMenu } = await import("@/lib/staging-menu");
-    return renderPublishedStagingMenu();
+  }, {
+    async menu() {
+      const { renderPublishedStagingMenu } = await import("@/lib/staging-menu");
+      return renderPublishedStagingMenu();
+    },
+    async home() {
+      const { renderPublishedStagingEvents } = await import("@/lib/staging-events");
+      return renderPublishedStagingEvents();
+    },
   });
   if (design) return design;
 

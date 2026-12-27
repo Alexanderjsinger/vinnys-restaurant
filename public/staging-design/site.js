@@ -254,3 +254,8 @@ if (phoneReview && reviews) {
     }
   }
 }
+
+for (const photo of document.querySelectorAll(".staging-event img")) {
+  photo.addEventListener("error", () => photo.remove(), { once: true });
+  if (photo.complete && !photo.naturalWidth) photo.remove();
+}

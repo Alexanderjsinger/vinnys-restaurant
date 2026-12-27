@@ -12,8 +12,9 @@ Binding metadata alone does not verify uploads or access to individual objects.
 For authorized uploads, **Admin → Photos** accepts JPEG, PNG, WebP and GIF files
 under 4 MB with alt text. Existing static photos in `/photos/` and `/hero/` are independent of R2.
 
-Events photo fields do not accept `/media/<id>`. Use a direct `https://` image URL,
-a static `/events/…` path from the site folder, or leave the photo blank.
+Events photo fields do **not** accept `/media/<id>`. Use a direct `https://` image URL
+(not a Google Drive or share/view page), a static `/events/…` path from the site folder,
+or leave the photo blank.
 
 ## 2. Resend (email when someone sends a party note) — BLOCKED until secrets exist
 
