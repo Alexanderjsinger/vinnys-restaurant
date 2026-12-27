@@ -27,6 +27,7 @@ function localWorker(password) {
     host: "127.0.0.1",
     port: 0,
     cf: false,
+    enableDevRegistry: false,
     workers: [{
       config: {
         name: "cms-test",
