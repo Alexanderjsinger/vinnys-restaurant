@@ -248,6 +248,24 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   const form = admin.locator('form:has(input[value="event-add"])');
   await fillEvent(form, initial);
   try {
+    const records = db.prepare("SELECT * FROM events");
+    async function rejectEdit(target, button, code, message) {
+      const before = await records.all();
+      // A rejected edit must also leave other submitted fields and timestamps untouched.
+      await target.getByLabel("Description").fill("This edit must not persist");
+      await target.getByRole("button", { name: button, exact: true }).click();
+      await admin.waitForURL(`/admin/events?error=${code}`);
+      assert.match(await admin.getByRole("alert").innerText(), message);
+      assert.equal(await admin.locator(".banner-good").count(), 0);
+      assert.deepEqual((await records.all()).results, before.results);
+    }
+
+    const orderMessage = /end time later than the start time on the same day, or leave it blank/;
+    await form.getByLabel("End, optional").fill("18:00");
+    await rejectEdit(form, "Save draft", "event-end-order", orderMessage);
+    t.diagnostic("Rejected an early end on a new draft without inserting an event");
+
+    await fillEvent(form, initial);
     await save(form, "Save draft", "/admin/events?saved=draft");
     const savedDraft = await rows.first();
     assert.ok(savedDraft, "Save draft should create an event in isolated D1");
@@ -275,24 +293,12 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
       await checkViews({ preview: event, upcoming: event });
     }
 
-    const records = db.prepare("SELECT * FROM events");
-    async function rejectEdit(button, code, message) {
-      const before = await records.all();
-      // A rejected edit must also leave other submitted fields and timestamps untouched.
-      await card.getByLabel("Description").fill("This edit must not persist");
-      await card.getByRole("button", { name: button, exact: true }).click();
-      await admin.waitForURL(`/admin/events?error=${code}`);
-      assert.match(await admin.getByRole("alert").innerText(), message);
-      assert.equal(await admin.locator(".banner-good").count(), 0);
-      assert.deepEqual((await records.all()).results, before.results);
-    }
-
     await checkSaved(initial, "draft");
     await checkViews({ preview: initial });
     t.diagnostic("Draft visible in preview and hidden from guests");
 
     await photo.fill("/media/1");
-    await rejectEdit("Save draft", "photo", /That photo did not save/);
+    await rejectEdit(card, "Save draft", "photo", /That photo did not save/);
     await checkSaved(initial, "draft");
     await checkViews({ preview: initial });
     t.diagnostic("Rejected /media/1 with the photo error and preserved the draft");
@@ -303,7 +309,7 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     t.diagnostic("Direct HTTPS photo decoded in admin, preview, Events and Home");
 
     await photo.fill("https://images.example.test/poster/view");
-    await rejectEdit("Publish", "photo", /That photo did not save/);
+    await rejectEdit(card, "Publish", "photo", /That photo did not save/);
     await checkPublished(published);
     t.diagnostic("Rejected a viewer URL and retained the published photo");
 
@@ -325,32 +331,31 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
       t.diagnostic(`Chromium blocked a blank ${label} and the published event stayed unchanged`);
     }
 
-    const required = /Add the required fields, then save again/;
     // Native date/time inputs cannot hold these strings. Change one field as the
     // browser serializes the real Publish form to exercise server validation too.
-    for (const [name, value] of [
-      ["event_date", "2099-02-29"],
-      ["start_time", "25:00"],
-      ["end_time", "20:60"],
+    for (const [name, value, code, message] of [
+      ["event_date", "2099-02-29", "event-date", /Event not saved\. Choose a valid calendar date\./],
+      ["start_time", "25:00", "event-start", /Event not saved\. Enter a valid start time\./],
+      ["end_time", "20:60", "event-end", /Event not saved\. Enter a valid end time or leave it blank\./],
     ]) {
       await card.locator(`input[name="${name}"]`).evaluate((input, value) => {
         input.form.addEventListener("formdata", event => event.formData.set(input.name, value), { once: true });
       }, value);
-      await rejectEdit("Publish", "required", required);
+      await rejectEdit(card, "Publish", code, message);
       await checkPublished(updated);
-      t.diagnostic(`Rejected ${name}=${value} and preserved the published event`);
+      t.diagnostic(`Rejected ${name}=${value} with ${code} and preserved the published event`);
     }
 
     for (const end of ["19:15", "19:14"]) {
       await card.getByLabel("End, optional").fill(end);
-      await rejectEdit("Publish", "required", required);
+      await rejectEdit(card, "Publish", "event-end-order", orderMessage);
       await checkPublished(updated);
       t.diagnostic(`Rejected end ${end} for a 19:15 start and preserved the published event`);
     }
 
     for (const amount of ["free", "-1", "12.345"]) {
       await card.getByLabel("Price, optional").fill(amount);
-      await rejectEdit("Publish", "price", /Price must be a number like 12 or 12\.50/);
+      await rejectEdit(card, "Publish", "price", /Price must be a number like 12 or 12\.50/);
       await checkPublished(updated);
       t.diagnostic(`Rejected price ${amount} and retained $12.50`);
     }
@@ -380,7 +385,7 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     t.diagnostic("Verified HTTPS and phone labels, destinations and phone-only tracking");
 
     await nextStep.fill("ftp://example.com/tickets");
-    await rejectEdit("Publish", "nextstep", /That next step did not save/);
+    await rejectEdit(card, "Publish", "nextstep", /That next step did not save/);
     await checkPublished({ ...updated, next_step: phoneNumber });
     t.diagnostic("Rejected an unsupported URL and retained the published phone link");
 
@@ -388,7 +393,7 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
     t.diagnostic("Clearing the next step removed its link and label");
 
     await nextStep.fill("Call us");
-    await rejectEdit("Publish", "nextstep", /That next step did not save/);
+    await rejectEdit(card, "Publish", "nextstep", /That next step did not save/);
     await checkPublished(updated);
     t.diagnostic("Rejected free text without changing the blank next step");
 

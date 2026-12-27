@@ -65,14 +65,15 @@ forms and checks the same D1 row, admin preview and signed-out desktop and phone
 
 | Admin action | Expected result |
 | --- | --- |
+| Save a new draft with an end before its start | The alert asks for a later end time or a blank field. D1 stays empty. |
 | Save draft | Preview shows the event. Guests cannot see it. |
 | Save a draft with `/media/1` | The photo error appears and the entire draft stays unchanged. |
 | Publish with a direct HTTPS photo | The image loads in admin, preview, Upcoming and the homepage with the event title as alt text. |
 | Replace the photo with a share page | The photo error appears and the original image stays published. |
 | Edit and publish again | Upcoming and the homepage show the revised date, 7:15–8:45 p.m. ET and $12.50 once. D1 stores the price as `12.50`. |
 | Clear Date or Start and click Publish | Chromium blocks each submission. Reloading restores the published values. |
-| Submit an impossible date, invalid start or invalid end | The server returns the required-fields alert. |
-| Set the end equal to or before the start | Both attempts return the required-fields alert. |
+| Submit an impossible date, invalid start or invalid end | The admin alert identifies the field to correct and explains that the event was not saved. An invalid end time can also be cleared. |
+| Set the end equal to or before the start | The alert asks for a later end time on the same day or a blank end time. |
 | Enter `free`, `-1` or `12.345` as the price | The price alert appears and the published $12.50 remains. |
 | Archive | The event remains in admin and disappears from preview and public pages. |
 | Restore draft | Preview shows the edits again. Guests still cannot see the event. |
