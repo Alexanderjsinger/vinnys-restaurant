@@ -45,6 +45,25 @@ npm run ci
 
 Homepage image-frame / CTA smoke coverage is in `tests/homepage-layout.test.mjs`. Manual visual checklist: [`docs/homepage-visual-qa.md`](docs/homepage-visual-qa.md).
 
+### Local CMS publishing check
+
+After `npm ci`, run the optional browser regression from the repository root.
+
+```bash
+npx playwright install chromium
+npm run test:cms
+```
+
+If Chromium is already installed, set `CHROMIUM_PATH` to its executable and skip the browser install.
+The check builds Vinext and runs the Worker on loopback with a fresh Miniflare D1 database
+and a generated admin password. It supplies its own bindings and blocks external requests.
+No Cloudflare account, existing database, or admin credentials are needed.
+
+The test publishes a price through the admin form, checks the lunch menu and homepage,
+and restores the original price. It saves a future event as a draft, checks preview and
+guest visibility, publishes it, then deletes it through admin and verifies removal from
+D1, `/events`, and the homepage. This local check leaves E6 owner acceptance open.
+
 Optional Vite local preview:
 
 ```bash
