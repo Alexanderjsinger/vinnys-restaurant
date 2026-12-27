@@ -60,9 +60,21 @@ and a generated admin password. It supplies its own bindings and blocks external
 No Cloudflare account, existing database, or admin credentials are needed.
 
 The test publishes a price through the admin form, checks the lunch menu and homepage,
-and restores the original price. It saves a future event as a draft, checks preview and
-guest visibility, publishes it, then deletes it through admin and verifies removal from
-D1, `/events`, and the homepage. This local check leaves E6 owner acceptance open.
+and restores the original price. It then follows one disposable event through the admin
+forms and checks the same D1 row, admin preview and signed-out desktop and phone views.
+
+| Admin action | Expected result |
+| --- | --- |
+| Save draft | Preview shows the event. Guests cannot see it. |
+| Publish, then edit and publish again | Upcoming and the homepage show the revised details once. |
+| Archive | The event remains in admin and disappears from preview and public pages. |
+| Restore draft | Preview shows the edits again. Guests still cannot see the event. |
+| Republish | Upcoming and the homepage show the edited event again. |
+| Change the date to last week and publish | The event moves to Earlier on `/events` and leaves Upcoming, the homepage and preview. |
+| Delete | The event disappears from D1, admin, preview and both public pages. |
+
+Cleanup runs through the admin interface even if a visibility assertion fails.
+This local check leaves E6 owner acceptance open.
 
 Optional Vite local preview:
 
