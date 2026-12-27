@@ -9,9 +9,12 @@ import { chromium } from "playwright";
 function localWorker(password) {
   const root = path.resolve(".cloudflare/output/v0/workers/default");
   const bundle = path.join(root, "bundle");
-  const { compatibilityDate, compatibilityFlags, assets } = JSON.parse(
+  const { compatibilityDate, compatibilityFlags, assets, env } = JSON.parse(
     readFileSync(path.join(root, "worker.config.json"), "utf8"),
   );
+  assert.equal(env.DB.id, "5bd8ee69-a229-4156-a6fa-166f55e3abcb");
+  assert.deepEqual(env.MEDIA, { type: "r2", name: "vinnys-bar-grill-media" });
+  assert.deepEqual(env.VINNYS_STAGING_DEMO_EVENTS, { type: "text", value: "0" });
   const modules = {};
   for (const file of readdirSync(bundle, { recursive: true })) {
     if (file.endsWith(".js")) {
@@ -38,6 +41,8 @@ function localWorker(password) {
         env: {
           ASSETS: { type: "assets" },
           DB: { type: "d1", id: randomUUID() },
+          MEDIA: { type: "r2", name: "local-cms-test" },
+          VINNYS_STAGING_DEMO_EVENTS: env.VINNYS_STAGING_DEMO_EVENTS,
           ADMIN_PASSWORD: { type: "text", value: password },
         },
       },
@@ -59,6 +64,13 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   const photoUrl = "https://images.example.test/event.webp";
   const ticketUrl = "https://example.com/e6-tickets";
   const phoneNumber = "(734) 905-7051";
+
+  // dispatchFetch supplies the host to the local Worker without contacting staging.
+  async function stagingHtml(route) {
+    const response = await worker.dispatchFetch("https://vinnys-bar-grill.toastisadog.workers.dev" + route);
+    assert.equal(response.status, 200, route);
+    return response.text();
+  }
 
   async function newPage() {
     const page = await browser.newPage({ baseURL: origin });
@@ -108,6 +120,9 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
 
   async function checkPrice(value) {
     const expected = Number.isInteger(Number(value)) ? `$${Number(value)}` : `$${Number(value).toFixed(2)}`;
+    const stagingMenu = await stagingHtml("/menu");
+    const burgerPrices = [...stagingMenu.matchAll(/<h4>VINNY'S BURGER(?: \*)?<\/h4><span>([^<]+)<\/span>/g)];
+    assert.deepEqual(burgerPrices.map(match => match[1]), [expected, expected], "both staging menu layouts");
     await guest.goto("/menu#select-menu-lunch");
     const dish = guest.locator("#select-menu-lunch .menu-item").filter({ hasText: /Vinny's Burger/i });
     assert.equal(await dish.locator(".price").innerText(), expected);
@@ -216,6 +231,12 @@ test("verify menu publishing and the event lifecycle through the admin forms", a
   }
 
   async function checkViews({ preview, upcoming, earlier }) {
+    const stagingEvents = await stagingHtml("/events");
+    assert.doesNotMatch(stagingEvents, /Concept preview/);
+    const visible = upcoming ?? earlier;
+    if (visible) assert.ok(stagingEvents.includes(visible.title), "published event on staging /events");
+    else assert.ok(!stagingEvents.includes(tag), "unpublished event hidden on staging /events");
+
     await admin.goto("/admin/preview");
     await admin.getByRole("heading", { name: "Upcoming events" }).waitFor();
     await checkListing(admin.locator("main"), preview);

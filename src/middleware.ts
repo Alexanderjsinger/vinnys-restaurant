@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { serveStagingDesign } from "@/lib/staging-design";
 import { applySecurityHeaders } from "@/lib/security-headers";
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
+  const design = await serveStagingDesign(request, async () => {
+    const { env } = await import("cloudflare:workers");
+    return (env as { ASSETS?: { fetch(request: Request): Promise<Response> } }).ASSETS;
+  }, async () => {
+    const { renderPublishedStagingMenu } = await import("@/lib/staging-menu");
+    return renderPublishedStagingMenu();
+  });
+  if (design) return design;
+
   const response = NextResponse.next();
   applySecurityHeaders(response.headers);
   // Avoid caching authenticated admin HTML at shared caches.

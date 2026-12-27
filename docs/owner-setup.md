@@ -2,19 +2,18 @@
 
 Plain-language steps for finishing Phase 2.5. **Do not paste API keys into chat, git, or screenshots.**
 
-## 1. Cloudflare R2 (photo uploads) — BLOCKED until you enable it
+## 1. Cloudflare R2 (photo uploads)
 
-Photo upload is built but turned off until R2 exists. Last enablement attempt returned Cloudflare API error **10042**: “Please enable R2 through the Cloudflare Dashboard.”
+The staging Worker already has the `MEDIA` binding to `vinnys-bar-grill-media`.
+The integration branch preserves this existing bucket in `cloudflare.config.ts`.
+Keep the bucket private. No bucket creation or data transfer is needed for this integration.
+Binding metadata alone does not verify uploads or access to individual objects.
 
-1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/).
-2. Open **R2 Object Storage**.
-3. If prompted, **Enable R2** (account setting). This may require billing confirmation — approve only if you intend to use R2. Free tier includes storage allowance; see Cloudflare pricing.
-4. Create a bucket, for example `vinnys-bar-grill-media` (name is yours to choose; keep it private).
-5. Tell your developer the bucket name. They will add a `MEDIA` binding in `cloudflare.config.ts` like:
-   `MEDIA: bindings.r2({ name: "vinnys-bar-grill-media" })` and redeploy.
-6. After deploy, open **Admin → Photos**, upload a small JPEG/PNG/WebP/GIF under 4 MB with alt text, then use `/media/<id>` on Homepage (hero and related settings). Events photo fields do **not** accept `/media/<id>` until a follow-up enables that path — until then use a direct `https://` image URL (not a Google Drive or share/view page), a static `/events/…` path from the site folder, or leave the photo blank.
+For authorized uploads, **Admin → Photos** accepts JPEG, PNG, WebP and GIF files
+under 4 MB with alt text. Existing static photos in `/photos/` and `/hero/` are independent of R2.
 
-Until this is done, the Photos page shows that upload is off. Existing photos in the website folder (`/photos/...`, `/hero/...`) keep working.
+Events photo fields do not accept `/media/<id>`. Use a direct `https://` image URL,
+a static `/events/…` path from the site folder, or leave the photo blank.
 
 ## 2. Resend (email when someone sends a party note) — BLOCKED until secrets exist
 

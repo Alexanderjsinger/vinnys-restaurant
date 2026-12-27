@@ -59,6 +59,11 @@ The check builds Vinext and runs the Worker on loopback with a fresh Miniflare D
 and a generated admin password. It supplies its own bindings and blocks external requests.
 No Cloudflare account, existing database, or admin credentials are needed.
 
+The browser visits the standard application on loopback. Additional requests within
+Miniflare use the staging hostname to check the recovered menu layouts and published
+events at `/events`. The [custom staging homepage](docs/demo-events-preview.md)
+remains unchanged. Homepage assertions below refer to the standard application.
+
 The test publishes a price through the admin form, checks the lunch menu and homepage,
 and restores the original price. It then follows one disposable event through the admin
 forms and checks the same D1 row, admin preview and signed-out desktop and phone views.

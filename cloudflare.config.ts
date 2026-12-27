@@ -3,10 +3,8 @@ import { bindings, defineConfig, defineWorker } from "cf/config";
 // Production/staging D1: vinnys-bar-grill (5bd8ee69-a229-4156-a6fa-166f55e3abcb).
 // Do not point a preview worker at this binding if you need isolated test data.
 //
-// Owner blockers (see docs/owner-setup.md):
-// - MEDIA: bindings.r2({ name: "vinnys-bar-grill-media" }) after R2 is enabled
-// - RESEND_API_KEY / RESEND_FROM: bindings.secret() after Resend is configured
-// Leaving those unset keeps deploy working; upload/email stay queued/disabled.
+// The staging Worker uses the existing R2 media bucket. Local tests use disposable bindings.
+// Notification credentials remain unset (see docs/owner-setup.md).
 
 export default defineConfig({
   worker: defineWorker({
@@ -25,6 +23,7 @@ export default defineConfig({
         name: "vinnys-bar-grill",
         id: "5bd8ee69-a229-4156-a6fa-166f55e3abcb",
       }),
+      MEDIA: bindings.r2({ name: "vinnys-bar-grill-media" }),
       ADMIN_PASSWORD: bindings.secret(),
       // Show published CMS events on staging during owner acceptance.
       VINNYS_STAGING_DEMO_EVENTS: bindings.text("0"),
